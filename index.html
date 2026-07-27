@@ -203,7 +203,7 @@
     </div>
   </section>
 
-  <footer>o deus que ama relacionamentos · protótipo em construção</footer>
+  <footer>© 2026 · Todos os direitos reservados · LucasM. Fotografia &amp; Audiovisual</footer>
 </div>
 
 <script>
@@ -4338,13 +4338,19 @@ tabs.forEach(tab => {
   });
 });
 
-// --- Depoimentos (armazenamento apenas em memória nesta demonstração) ---
-let testimonies = [];
+// --- Depoimentos (salvos de verdade no Supabase) ---
+const SUPABASE_URL = 'https://psvizkghudfbcplvejcg.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_fTTQacx3MuDarjI3uqoqbQ_ECNiKviH';
+
 const testimonyForm = document.getElementById('testimonyForm');
 const testimonyList = document.getElementById('testimonyList');
 const formNote = document.getElementById('formNote');
 
-function renderTestimonies(){
+function renderTestimonies(testimonies){
+  if(!testimonies || testimonies.length === 0){
+    testimonyList.innerHTML = '<p style="color:var(--cream-dim); font-style:italic; text-align:center; margin-top:20px;">Seja o primeiro a compartilhar seu testemunho.</p>';
+    return;
+  }
   testimonyList.innerHTML = testimonies.map(t => `
     <div class="testimony-card">
       <div class="who">${t.nome}, ${t.idade} anos</div>
@@ -4353,18 +4359,52 @@ function renderTestimonies(){
   `).join('');
 }
 
-testimonyForm.addEventListener('submit', (e) => {
+async function loadTestimonies(){
+  try {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/testemunhos?select=*&order=created_at.desc`, {
+      headers: {
+        'apikey': SUPABASE_KEY,
+        'Authorization': `Bearer ${SUPABASE_KEY}`
+      }
+    });
+    if(!res.ok) throw new Error('Falha ao carregar');
+    const data = await res.json();
+    renderTestimonies(data);
+  } catch(err){
+    testimonyList.innerHTML = '<p style="color:var(--cream-dim); font-style:italic; text-align:center;">Não foi possível carregar os testemunhos agora.</p>';
+  }
+}
+
+testimonyForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const data = new FormData(testimonyForm);
-  testimonies.unshift({
+  const payload = {
     nome: data.get('nome'),
-    idade: data.get('idade'),
+    idade: parseInt(data.get('idade'), 10),
     testemunho: data.get('testemunho')
-  });
-  renderTestimonies();
-  testimonyForm.reset();
-  formNote.textContent = 'Obrigado por compartilhar! (neste protótipo o testemunho fica visível só nesta sessão — veja a observação abaixo sobre deixar isso permanente)';
+  };
+  formNote.textContent = 'Enviando...';
+  try {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/testemunhos`, {
+      method: 'POST',
+      headers: {
+        'apikey': SUPABASE_KEY,
+        'Authorization': `Bearer ${SUPABASE_KEY}`,
+        'Content-Type': 'application/json',
+        'Prefer': 'return=minimal'
+      },
+      body: JSON.stringify(payload)
+    });
+    if(!res.ok) throw new Error('Falha ao enviar');
+    formNote.textContent = 'Obrigado por compartilhar! Seu testemunho já está salvo.';
+    testimonyForm.reset();
+    loadTestimonies();
+  } catch(err){
+    formNote.textContent = 'Não foi possível enviar agora. Tente novamente em instantes.';
+  }
 });
+
+loadTestimonies();
 </script>
 </body>
 </html>
