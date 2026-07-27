@@ -1,0 +1,25 @@
+{
+  "name": "O Deus que ama relacionamentos",
+  "short_name": "Deus & Você",
+  "description": "Estudo bíblico diário, devocional e depoimentos — Deus ama se relacionar com você.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1B2340",
+  "theme_color": "#1B2340",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
