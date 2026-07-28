@@ -132,6 +132,14 @@
   .qr-placeholder{width:200px; height:200px; margin:0 auto; border:2px dashed #c9b183; border-radius:8px; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#8a6a2e; font-family:'Inter',sans-serif;}
   .qr-placeholder span{font-size:14px; font-weight:600; letter-spacing:.05em;}
   .qr-placeholder small{font-size:11px; margin-top:6px; opacity:.7;}
+
+  .bible-controls{margin-top:30px; display:flex; justify-content:center;}
+  .bible-select-group{display:flex; gap:14px; flex-wrap:wrap; justify-content:center; background:var(--bg-mid); border:1px solid var(--gold-soft); border-radius:8px; padding:16px 20px;}
+  .bible-select-group label{display:flex; flex-direction:column; gap:6px; font-family:'Inter',sans-serif; font-size:11px; letter-spacing:.05em; text-transform:uppercase; color:var(--gold);}
+  .bible-select-group select{font-family:'Lora',serif; font-size:14px; padding:8px 10px; border-radius:4px; border:1px solid var(--gold-soft); background:#fff9ee; color:#2a2013; min-width:140px;}
+  .bible-reader h3{font-family:'Fraunces',serif; font-size:22px; color:#241a10; margin-bottom:18px;}
+  .bible-reader .verse-line{font-size:16.5px; line-height:1.8; color:#3a2c1c; margin-bottom:10px;}
+  .bible-reader .verse-num{font-family:'Inter',sans-serif; font-weight:700; font-size:11px; color:#8a6a2e; margin-right:6px; vertical-align:super;}
   .qr-image-wrap{width:220px; margin:0 auto; padding:12px; background:#fff; border-radius:10px; box-shadow:0 8px 20px rgba(0,0,0,0.15);}
   .qr-image{width:100%; height:auto; display:block; border-radius:4px;}
   .pix-details{margin:22px auto 0; max-width:360px; text-align:left; background:rgba(212,162,76,0.08); border:1px solid var(--gold-soft); border-radius:6px; padding:16px 18px;}
@@ -156,6 +164,7 @@
 
   <nav class="main-nav">
     <button class="main-tab active" data-view="estudo">Estudo diário</button>
+    <button class="main-tab" data-view="biblia">Bíblia</button>
     <button class="main-tab" data-view="depoimentos">Depoimentos</button>
     <button class="main-tab" data-view="doacao">Doação</button>
   </nav>
@@ -173,6 +182,35 @@
     <div class="days-grid" id="daysGrid"></div>
 
     <div id="letterArea"></div>
+  </section>
+
+  <section id="view-biblia" class="view" style="display:none;">
+    <div class="section-intro">
+      <div class="eyebrow">Leia a Palavra completa</div>
+      <h2 class="section-title">Bíblia</h2>
+      <p class="section-sub">Escolha a versão, o livro e o capítulo que quiser ler. Texto fornecido pela ABíbliaDigital.</p>
+    </div>
+
+    <div class="bible-controls">
+      <div class="bible-select-group">
+        <label>Versão
+          <select id="bibleVersion">
+            <option value="nvi">NVI — Nova Versão Internacional</option>
+            <option value="acf">ACF — Almeida Corrigida Fiel</option>
+          </select>
+        </label>
+        <label>Livro
+          <select id="bibleBook"><option>Carregando...</option></select>
+        </label>
+        <label>Capítulo
+          <select id="bibleChapter"><option>—</option></select>
+        </label>
+      </div>
+    </div>
+
+    <div id="bibleReader" class="letter bible-reader">
+      <p style="text-align:center; color:#8a6a2e; font-style:italic;">Carregando livros...</p>
+    </div>
   </section>
 
   <section id="view-depoimentos" class="view" style="display:none;">
@@ -4344,7 +4382,7 @@ selectDay(1);
 
 // --- Navegação principal (abas) ---
 const tabs = document.querySelectorAll('.main-tab');
-const views = { estudo: document.getElementById('view-estudo'), depoimentos: document.getElementById('view-depoimentos'), doacao: document.getElementById('view-doacao') };
+const views = { estudo: document.getElementById('view-estudo'), biblia: document.getElementById('view-biblia'), depoimentos: document.getElementById('view-depoimentos'), doacao: document.getElementById('view-doacao') };
 tabs.forEach(tab => {
   tab.addEventListener('click', () => {
     tabs.forEach(t => t.classList.remove('active'));
@@ -4428,6 +4466,70 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   });
 }
+
+// --- Bíblia (via API ABíbliaDigital) ---
+const BIBLE_API = 'https://www.abibliadigital.com.br/api';
+const BIBLE_TOKEN = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdHIiOiJUdWUgSnVsIDI4IDIwMjYgMTU6MjM6NDEgR01UKzAwMDAubHVjYXNtY3JlYXRpdmVAZ21haWwuY29tIiwiaWF0IjoxNzg1MjUyMjIxfQ.tILRed_ycC2DZAJP_SU3gxPRnJgbdFHd4cdKbeWqYjQ';
+const bibleVersionSel = document.getElementById('bibleVersion');
+const bibleBookSel = document.getElementById('bibleBook');
+const bibleChapterSel = document.getElementById('bibleChapter');
+const bibleReader = document.getElementById('bibleReader');
+let bibleBooks = [];
+let booksLoaded = false;
+
+async function loadBibleBooks(){
+  if(booksLoaded) return;
+  try {
+    const res = await fetch(`${BIBLE_API}/books`, {
+      headers: { 'Authorization': `Bearer ${BIBLE_TOKEN}` }
+    });
+    bibleBooks = await res.json();
+    bibleBookSel.innerHTML = bibleBooks.map(b => `<option value="${b.abbrev.pt}">${b.name}</option>`).join('');
+    booksLoaded = true;
+    updateChapterOptions();
+    loadBibleChapter();
+  } catch(err){
+    bibleReader.innerHTML = '<p style="text-align:center; color:#8a6a2e;">Não foi possível carregar os livros agora. Tente novamente em instantes.</p>';
+  }
+}
+
+function updateChapterOptions(){
+  const book = bibleBooks.find(b => b.abbrev.pt === bibleBookSel.value);
+  if(!book) return;
+  let opts = '';
+  for(let i=1; i<=book.chapters; i++){
+    opts += `<option value="${i}">${i}</option>`;
+  }
+  bibleChapterSel.innerHTML = opts;
+}
+
+async function loadBibleChapter(){
+  const version = bibleVersionSel.value;
+  const abbrev = bibleBookSel.value;
+  const chapter = bibleChapterSel.value || 1;
+  bibleReader.innerHTML = '<p style="text-align:center; color:#8a6a2e; font-style:italic;">Carregando...</p>';
+  try {
+    const res = await fetch(`${BIBLE_API}/verses/${version}/${abbrev}/${chapter}`, {
+      headers: { 'Authorization': `Bearer ${BIBLE_TOKEN}` }
+    });
+    if(!res.ok) throw new Error('Falha');
+    const data = await res.json();
+    bibleReader.innerHTML = `
+      <h3>${data.book.name} ${data.chapter.number} <span style="font-size:13px; color:#8a6a2e; text-transform:uppercase; font-family:'Inter',sans-serif;">(${version.toUpperCase()})</span></h3>
+      ${data.verses.map(v => `<p class="verse-line"><span class="verse-num">${v.number}</span>${v.text}</p>`).join('')}
+    `;
+  } catch(err){
+    bibleReader.innerHTML = '<p style="text-align:center; color:#8a6a2e;">Não foi possível carregar este capítulo agora. Tente novamente em instantes.</p>';
+  }
+}
+
+bibleBookSel.addEventListener('change', () => { updateChapterOptions(); loadBibleChapter(); });
+bibleChapterSel.addEventListener('change', loadBibleChapter);
+bibleVersionSel.addEventListener('change', loadBibleChapter);
+
+// Carrega os livros só quando o usuário abre a aba Bíblia pela primeira vez
+const originalTabClickHandler = document.querySelector('.main-tab[data-view="biblia"]');
+originalTabClickHandler.addEventListener('click', loadBibleBooks);
 </script>
 </body>
 </html>
