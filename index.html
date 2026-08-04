@@ -82,6 +82,9 @@
   .day-seal.active{background:var(--gold); color:var(--bg-deep); font-weight:600; border-color:var(--gold);}
   .day-seal.pending{opacity:.35; cursor:default;}
   .day-seal.pending:hover{transform:none; box-shadow:none;}
+  .day-seal.locked{opacity:.4; position:relative;}
+  .day-seal.locked:hover{transform:none; box-shadow:none;}
+  .day-seal.locked:after{content:"🔒"; position:absolute; top:-4px; right:-2px; background:var(--bg-mid); color:var(--gold); font-size:9px; width:15px; height:15px; border-radius:50%; display:flex; align-items:center; justify-content:center; border:1px solid var(--gold-soft);}
 
   .letter{
     margin-top:44px; background:var(--parchment); color:var(--ink); border-radius:6px;
@@ -4366,6 +4369,26 @@ const grid = document.getElementById('daysGrid');
 const letterArea = document.getElementById('letterArea');
 const monthLabelEl = document.querySelector('.month-label');
 
+const monthCalendarIndex = { agosto:7, setembro:8, outubro:9, novembro:10, dezembro:11 };
+function getDateForMonthDay(month, day){
+  if(monthCalendarIndex[month] === undefined) return null;
+  return new Date(2026, monthCalendarIndex[month], day);
+}
+function isDayLocked(month, day){
+  const target = getDateForMonthDay(month, day);
+  if(!target) return false;
+  const today = new Date();
+  today.setHours(0,0,0,0);
+  target.setHours(0,0,0,0);
+  return target > today;
+}
+function showLockedMessage(month, day){
+  renderGrid(day);
+  const target = getDateForMonthDay(month, day);
+  const label = target.toLocaleDateString('pt-BR', { day:'2-digit', month:'long' });
+  letterArea.innerHTML = `<div class="empty-state"><p>🔒 Este estudo libera em ${label}. Volte nesse dia para ler.</p></div>`;
+  letterArea.scrollIntoView({behavior:'smooth', block:'start'});
+}
 function renderGrid(activeDay){
   grid.innerHTML = '';
   const totalDays = monthDayCounts[currentMonth];
@@ -4374,7 +4397,8 @@ function renderGrid(activeDay){
     const el = document.createElement('div');
     const has = monthData[d];
     const read = has && isDayRead(currentMonth, d);
-    el.className = 'day-seal ' + (has ? 'ready' : 'pending') + (d===activeDay ? ' active' : '') + (read ? ' read' : '');
+    const locked = has && isDayLocked(currentMonth, d);
+    el.className = 'day-seal ' + (has ? 'ready' : 'pending') + (d===activeDay ? ' active' : '') + (read ? ' read' : '') + (locked ? ' locked' : '');
     el.textContent = d;
     if(has){
       el.addEventListener('click', () => selectDay(d));
@@ -4454,42 +4478,48 @@ function renderLetter(day){
 
 // --- Progresso de leitura (salvo neste navegador) ---
 const monthOrder = ['agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-function updateDayNavButtons(month, day){
-  const prevBtn = document.getElementById('prevDayBtn');
-  const nextBtn = document.getElementById('nextDayBtn');
-  const isFirst = monthOrder.indexOf(month) === 0 && day === 1;
-  const isLast = monthOrder.indexOf(month) === monthOrder.length - 1 && day === monthDayCounts[month];
-  prevBtn.disabled = isFirst;
-  nextBtn.disabled = isLast;
-}
-function goToAdjacentDay(currentDay, direction){
-  let targetMonth = currentMonth;
-  let targetDay = currentDay + direction;
+function findAdjacentTarget(month, day, direction){
+  let targetMonth = month;
+  let targetDay = day + direction;
   let safety = 0;
   while(safety < 60){
     safety++;
     const total = monthDayCounts[targetMonth];
     if(targetDay < 1){
       const idx = monthOrder.indexOf(targetMonth);
-      if(idx <= 0) return;
+      if(idx <= 0) return null;
       targetMonth = monthOrder[idx - 1];
       targetDay = monthDayCounts[targetMonth];
     } else if(targetDay > total){
       const idx = monthOrder.indexOf(targetMonth);
-      if(idx >= monthOrder.length - 1) return;
+      if(idx >= monthOrder.length - 1) return null;
       targetMonth = monthOrder[idx + 1];
       targetDay = 1;
     } else if(!(devotionalsByMonth[targetMonth] && devotionalsByMonth[targetMonth][targetDay])){
       targetDay += direction;
     } else {
-      break;
+      return { month: targetMonth, day: targetDay };
     }
   }
-  currentMonth = targetMonth;
-  document.querySelectorAll('.month-pill').forEach(b => b.classList.toggle('active', b.dataset.month === targetMonth));
-  monthLabelEl.textContent = monthLabels[targetMonth];
-  renderGrid(targetDay);
-  renderLetter(targetDay);
+  return null;
+}
+function updateDayNavButtons(month, day){
+  const prevBtn = document.getElementById('prevDayBtn');
+  const nextBtn = document.getElementById('nextDayBtn');
+  const prevTarget = findAdjacentTarget(month, day, -1);
+  const nextTarget = findAdjacentTarget(month, day, 1);
+  prevBtn.disabled = !prevTarget;
+  nextBtn.disabled = !nextTarget || isDayLocked(nextTarget.month, nextTarget.day);
+}
+function goToAdjacentDay(currentDay, direction){
+  const target = findAdjacentTarget(currentMonth, currentDay, direction);
+  if(!target) return;
+  if(direction > 0 && isDayLocked(target.month, target.day)) return;
+  currentMonth = target.month;
+  document.querySelectorAll('.month-pill').forEach(b => b.classList.toggle('active', b.dataset.month === target.month));
+  monthLabelEl.textContent = monthLabels[target.month];
+  renderGrid(target.day);
+  renderLetter(target.day);
   renderYearTimeline();
   letterArea.scrollIntoView({behavior:'smooth', block:'start'});
 }
@@ -4563,10 +4593,8 @@ function renderYearTimeline(){
       currentMonth = m;
       document.querySelectorAll('.month-pill').forEach(b => b.classList.toggle('active', b.dataset.month === m));
       monthLabelEl.textContent = monthLabels[m];
-      renderGrid(1);
-      renderLetter(1);
       renderYearTimeline();
-      letterArea.scrollIntoView({behavior:'smooth', block:'start'});
+      selectDay(1);
     });
   });
 }
@@ -4582,6 +4610,10 @@ function shareDay(month, day, dv){
 }
 
 function selectDay(day){
+  if(isDayLocked(currentMonth, day)){
+    showLockedMessage(currentMonth, day);
+    return;
+  }
   renderGrid(day);
   renderLetter(day);
   letterArea.scrollIntoView({behavior:'smooth', block:'start'});
