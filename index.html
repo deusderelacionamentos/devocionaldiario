@@ -258,7 +258,7 @@
     <div class="section-intro">
       <div class="eyebrow">Leia a Palavra completa</div>
       <h2 class="section-title">Bíblia</h2>
-      <p class="section-sub">Escolha a versão, o livro e o capítulo que quiser ler. Texto fornecido pela ABíbliaDigital.</p>
+      <p class="section-sub">Escolha a versão, o livro e o capítulo que quiser ler.</p>
     </div>
 
     <div class="bible-controls">
@@ -4737,24 +4737,24 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-// --- Bíblia (via API ABíbliaDigital) ---
-const BIBLE_API = 'https://www.abibliadigital.com.br/api';
-const BIBLE_TOKEN = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdHIiOiJUdWUgSnVsIDI4IDIwMjYgMTU6MjM6NDEgR01UKzAwMDAubHVjYXNtY3JlYXRpdmVAZ21haWwuY29tIiwiaWF0IjoxNzg1MjUyMjIxfQ.tILRed_ycC2DZAJP_SU3gxPRnJgbdFHd4cdKbeWqYjQ';
+// --- Bíblia (dados locais, sem depender de API externa) ---
+// Textos servidos a partir da pasta ./bible (ver bible/books.json e bible/{versao}/{livro}.json)
+const BIBLE_BASE = 'bible';
 const bibleVersionSel = document.getElementById('bibleVersion');
 const bibleBookSel = document.getElementById('bibleBook');
 const bibleChapterSel = document.getElementById('bibleChapter');
 const bibleReader = document.getElementById('bibleReader');
 let bibleBooks = [];
 let booksLoaded = false;
+const bibleBookCache = {}; // cache em memória: "versao/abbrev" -> dados do livro já carregado
 
 async function loadBibleBooks(){
   if(booksLoaded) return;
   try {
-    const res = await fetch(`${BIBLE_API}/books`, {
-      headers: { 'Authorization': `Bearer ${BIBLE_TOKEN}` }
-    });
+    const res = await fetch(`${BIBLE_BASE}/books.json`);
+    if(!res.ok) throw new Error('Falha ao carregar índice de livros');
     bibleBooks = await res.json();
-    bibleBookSel.innerHTML = bibleBooks.map(b => `<option value="${b.abbrev.pt}">${b.name}</option>`).join('');
+    bibleBookSel.innerHTML = bibleBooks.map(b => `<option value="${b.abbrev}">${b.name}</option>`).join('');
     booksLoaded = true;
     updateChapterOptions();
     loadBibleChapter();
@@ -4764,7 +4764,7 @@ async function loadBibleBooks(){
 }
 
 function updateChapterOptions(){
-  const book = bibleBooks.find(b => b.abbrev.pt === bibleBookSel.value);
+  const book = bibleBooks.find(b => b.abbrev === bibleBookSel.value);
   if(!book) return;
   let opts = '';
   for(let i=1; i<=book.chapters; i++){
@@ -4773,20 +4773,32 @@ function updateChapterOptions(){
   bibleChapterSel.innerHTML = opts;
 }
 
+async function loadBibleBookData(version, abbrev){
+  const key = `${version}/${abbrev}`;
+  if(bibleBookCache[key]) return bibleBookCache[key];
+  const res = await fetch(`${BIBLE_BASE}/${key}.json`);
+  if(!res.ok) throw new Error('Falha ao carregar livro');
+  const data = await res.json();
+  bibleBookCache[key] = data;
+  return data;
+}
+
 async function loadBibleChapter(){
+  // Evita disparar uma busca antes dos <select> terem opções reais (ainda em "Carregando..." / "—")
+  if(!booksLoaded) return;
   const version = bibleVersionSel.value;
   const abbrev = bibleBookSel.value;
-  const chapter = bibleChapterSel.value || 1;
+  const chapterNum = parseInt(bibleChapterSel.value, 10) || 1;
+  const bookMeta = bibleBooks.find(b => b.abbrev === abbrev);
+  if(!bookMeta) return;
   bibleReader.innerHTML = '<p style="text-align:center; color:#8a6a2e; font-style:italic;">Carregando...</p>';
   try {
-    const res = await fetch(`${BIBLE_API}/verses/${version}/${abbrev}/${chapter}`, {
-      headers: { 'Authorization': `Bearer ${BIBLE_TOKEN}` }
-    });
-    if(!res.ok) throw new Error('Falha');
-    const data = await res.json();
+    const bookData = await loadBibleBookData(version, abbrev);
+    const verses = bookData.chapters[chapterNum - 1];
+    if(!verses) throw new Error('Capítulo inválido');
     bibleReader.innerHTML = `
-      <h3>${data.book.name} ${data.chapter.number} <span style="font-size:13px; color:#8a6a2e; text-transform:uppercase; font-family:'Inter',sans-serif;">(${version.toUpperCase()})</span></h3>
-      ${data.verses.map(v => `<p class="verse-line"><span class="verse-num">${v.number}</span>${v.text}</p>`).join('')}
+      <h3>${bookData.name} ${chapterNum} <span style="font-size:13px; color:#8a6a2e; text-transform:uppercase; font-family:'Inter',sans-serif;">(${version.toUpperCase()})</span></h3>
+      ${verses.map((text, i) => `<p class="verse-line"><span class="verse-num">${i + 1}</span>${text}</p>`).join('')}
     `;
   } catch(err){
     bibleReader.innerHTML = '<p style="text-align:center; color:#8a6a2e;">Não foi possível carregar este capítulo agora. Tente novamente em instantes.</p>';
